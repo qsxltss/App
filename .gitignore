@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+results_old/
+
+results/*
+!results/end_to_end/
+!results/one_sided_matrix/
+results/end_to_end/*
+!results/end_to_end/end_to_end_summary.md
+results/one_sided_matrix/*
+!results/one_sided_matrix/one_sided_recovery_table.md

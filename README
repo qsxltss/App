@@ -1,0 +1,62 @@
+# Appendix
+
+Here we explains why ShadowNet and Tempo scheme can be reliably reduced to the simplified one-sided scaling-plus-permutation obfuscation.
+
+---
+
+## 1. Simplifying ShadowNet to One-Sided Scaling-plus-permutation Obfuscation.
+
+In ShadowNet, given a weight matrix $W = [w_1, \dots, w_n]$ with $n$ vectors, the defender generates $m - n$ random mask vectors $F = [f_1, \dots, f_{m-n}]$ (where $m = \lceil r \cdot n \rceil$ for an obfuscation ratio $r > 1$).
+Each original vector $w_i$ is scaled by a random factor $\lambda_i$ and added to a randomly chosen mask vector $f'_i \in F$, while the $m - n$ mask vectors $F$ themselves are also appended to the matrix:
+$$W' = \big[\lambda_1 w_1 + f'_1, \; \dots, \; \lambda_n w_n + f'_n, \; f_1, \; \dots, \; f_{m-n}\big]^T.$$
+Finally, all $m$ vectors in $W'$ are shuffled together using a random permutation $\pi \in S_m$ to produce the obfuscated matrix $\hat{W}$.
+
+Because the $m$ obfuscated vectors in $\hat{W}$ contain both the masked vectors $\lambda_i w_i + f'_i$ and the raw mask vectors $f_j \in F$ themselves, an adversary can easily remove the additive masks by performing pairwise subtraction among all $m$ vectors in $\hat{W}$.
+Specifically, whenever a masked vector $\lambda_i w_i + f_j$ is subtracted by its corresponding mask vector $f_j$, the mask cancels out completely and leaves $\lambda_i w_i$, which preserves the exact direction of the original weight vector $w_i$ up to the scalar factor $\lambda_i$.
+By computing the cosine distance between the pairwise difference vectors and the public pre-trained weight vectors in $W_{\text{pre}}$, the adversary can directly identify and select the $n$ unmasked vectors $\{\lambda_i w_i\}$, thereby reliably reducing ShadowNet to the one-sided scaling-plus-permutation obfuscation.
+
+---
+
+## 2. Simplifying Tempo to One-Sided Scaling-plus-permutation Obfuscation.
+
+In Tempo, each weight matrix $W_{\text{vic}}$ is obfuscated on both the row side and the column side:
+$$C = E_{\text{out}} \, W_{\text{vic}} \, E_{\text{in}}^{-1}, \quad \text{where} \quad C[i, j] = \frac{a_i}{b_j} \, W_{\text{vic}}\big[\pi_{\text{out}}(i), \, \pi_{\text{in}}(j)\big].$$
+Here we show that Tempo can be reliably simplified to the one-sided form:
+$$\hat{W}_{\text{obf}} = C \, \hat{E}_{\text{in}} \approx E_{\text{out}} \, W_{\text{vic}}.$$
+Specifically, the column-side obfuscation can be removed through the following steps:
+
+1. **Step 1 (Sinkhorn Initialization):**
+   We first run alternating row and column L1 normalization (Sinkhorn) on $|C|$ and $|W_{\text{pre}}|$ to remove the row and column scaling factors $(a_i, b_j)$.
+   We then sort the normalized vectors and perform one-to-one matching based on minimum cosine distance to obtain the initial permutations.
+2. **Step 2 (Column Permutation Recovery based on Cosine Distance):**
+   Using the initial permutations, we estimate the scaling factors via the row median of $\log |C| - \log |W_{\text{pre}}|$ and cancel them out, and then match the columns again based on cosine distance to further improve the accuracy of column permutation recovery.
+3. **Step 3 (Column Scale Recovery and Reduction):**
+   After recovering the permutations, we alternately take the row-wise and column-wise medians on $\log |C| - \log |W_{\text{pre}}|$ to cancel out the row scaling effects and extract the column scaling factors $\hat{b}_j$, and then multiply $\hat{b}_j$ back into $C$ to obtain the one-sided matrix $\hat{W}_{\text{obf}}[:, \hat{\pi}_{\text{in}}(j)] = C[:, j] \cdot \hat{b}_j$.
+   Any global constant factor remaining in $\hat{b}_j$ is simply absorbed into the row scales of $\hat{W}_{\text{obf}}$ and automatically simplified during the subsequent one-sided coefficient recovery.
+
+### Experimental Results
+
+We summarize the experimental results of the one-sided reduction in the table below.
+In the table, `Col Perm Acc (%)` and `Col Coeff Rel Log-RMSE` denote the recovered column permutation accuracy and the column scaling coefficient error, respectively; the permutation accuracy reaches 100% across all model-dataset pairs and the coefficient error remains between 0.0001 and 0.004, achieving nearly lossless reduction.
+We further evaluate the model accuracy recovered under the same one-sided restoration strategy for both the setting reduced to one-sided obfuscation via the above steps (`Reduced to One-Sided Acc (%)`) and the simplified setting with direct one-sided obfuscation (`Direct One-Sided Acc (%)`), and find that the two are almost identical and both close to the white-box baseline (`White-Box Acc (%)`).
+
+| Architecture | Dataset | Matrices | Col Perm Acc (%) | Col Coeff Rel Log-RMSE | White-Box Acc (%) | Reduced to One-Sided Acc (%) | Direct One-Sided Acc (%) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **BERT** | SST-2 | 72 | 100.0000 | 0.001232 | 91.86 | **91.17** | 91.17 |
+| **BERT** | QNLI | 72 | 100.0000 | 0.002180 | 90.61 | **90.98** | 90.96 |
+| **BERT** | MNLI | 72 | 100.0000 | 0.002945 | 83.91 | **83.47** | 83.53 |
+| **BERT** | QQP | 72 | 100.0000 | 0.003995 | 90.80 | **90.49** | 90.51 |
+| **GPT-2** | SST-2 | 48 | 100.0000 | 0.000278 | 91.28 | **90.48** | 90.37 |
+| **GPT-2** | QNLI | 48 | 100.0000 | 0.000507 | 86.69 | **85.63** | 85.56 |
+| **GPT-2** | MNLI | 48 | 100.0000 | 0.000980 | 81.15 | **80.83** | 80.85 |
+| **GPT-2** | QQP | 48 | 100.0000 | 0.000583 | 87.27 | **86.66** | 86.65 |
+| **GPT2-XL** | SST-2 | 192 | 100.0000 | 0.000208 | 94.38 | **94.50** | 94.50 |
+| **ViT** | CIFAR-10 | 48 | 100.0000 | 0.000457 | 98.77 | **97.46** | 97.46 |
+| **ViT** | CIFAR-100 | 48 | 100.0000 | 0.001173 | 92.42 | **86.99** | 86.12 |
+| **ViT** | Food-101 | 48 | 100.0000 | 0.002182 | 88.64 | **82.51** | 82.03 |
+
+Besides directly simplifying the obfuscated weights using the public pre-trained model as shown above, an adversary in the on-device deployment scenario can also exploit controllable inputs to simplify one side of the obfuscation.
+Specifically, to preserve lossless computation, adjacent matrices in Tempo are coupled so that their intermediate obfuscation transformations are inverses of each other and cancel out during matrix multiplication.
+By feeding multiple or specially crafted inputs (e.g., probing inputs) on the device, the adversary can extract or cancel the obfuscation on the shared side between adjacent matrices, thereby reducing the target matrix to a one-sided obfuscated form.
+The adversary can then recover this matrix using the one-sided restoration pipeline and propagate the recovery sequentially to subsequent layers.
+This input-based approach can also be combined with the weight-based reduction above to further calibrate the estimated parameters and improve the overall recovery quality.
